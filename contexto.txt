@@ -1,0 +1,869 @@
+# Practice 010 - **Mastering HTTP Requests**
+
+## Introduction: From Reactive to Proactive AI Usage
+
+Before we write a single line of code, let's address something crucial: **how you use AI tools will determine whether you become a confident developer or remain dependent on copy-paste solutions**. Think of AI assistants like Gemini CLI as a skilled mentor, not a vending machine. Instead of asking, "Give me code for X," ask, "Why would I structure X this way?" This shift from reactive to proactive usage is what separates developers who grow from those who stagnate.
+
+**Analogy**: Using AI reactively is like using GPS to get somewhere but never learning the route. Using AI proactively is like asking the GPS *why* it chose that route, so next time you can navigate independently.
+
+## Project Overview: Building a Smart Task Manager
+
+You'll create a **Smart Task Manager** app that demonstrates real-world mobile development patterns: registering new tasks (POST) and retrieving task details (GET). This mirrors common scenarios like user registration followed by profile retrieval, or creating a post and then fetching comment
+
+## Why This Matters
+
+In real apps, you're constantly sending data to servers and fetching results. Understanding this dance between POST and GET requests—with proper error handling—is fundamental to every mobile app you'll ever build.
+
+---
+
+## Phase 1: Project Setup and Environment Configuration
+
+## 1.1 Installing Very Good CLI
+
+The **`very_good_cli`** package provides a production-ready Flutter project structure with built-in best practices.
+
+**Step-by-step:**
+
+```bash
+*# Install Very Good CLI globally*
+dart pub global activate very_good_cli
+
+*# Verify installation*
+very_good --version
+```
+
+**Why this matters**: Very Good CLI sets up flavors (development, staging, production), internationalization, and testing infrastructure automatically. It's like moving into a house with plumbing already installed versus building from scratch.
+
+## 1.2 Creating Your Project
+
+```bash
+*# Create a new Flutter app*
+very_good create flutter_app smart_task_manager --desc "Build a app to management request HTTP" --org com.javerage 
+
+*# Navigate to project directory*
+cd smart_task_manager
+```
+
+This generates a project with:
+
+- **Build flavors** for different environments
+- **100% test coverage** scaffolding
+- **Bloc state management** (we'll adapt to our needs)
+- **Strict linting rules**
+
+## 1.3 Repository Setup
+
+```bash
+*# Initialize git (if not already done)*
+git init
+
+*# Create initial commit*
+git add .
+git commit -m "Initial project setup with Very Good CLI"
+
+*# Create GitHub repository and push*
+git remote add origin <your-repository-url>
+git push -u origin main
+```
+
+## 1.4 Configuring Gemini CLI
+
+Gemini CLI is your AI co-pilot for this project.
+
+```bash
+*# Install Gemini CLI*
+npm install -g @google/gemini-cli
+
+*# Launch and authenticate*
+gemini
+
+*# Install Flutter extension*
+gemini extensions install https://github.com/gemini-cli-extensions/flutter.git --auto-update
+```
+
+**Proactive AI Strategy**: Before asking Gemini to generate code, create a project charter:
+
+1. Open a file called **`PROJECT_CHARTER.md`** in your project root
+2. Document:
+    - What you're building (task manager with POST/GET operations)
+    - Your architectural decisions (feature-first, clean architecture)
+    - Learning goals (understand HTTP lifecycle, error handling)
+
+**Why**: This document guides Gemini's suggestions and keeps you focused on learning objectives, not just working code.
+
+---
+
+## Phase 2: Project Structure – Feature-First Clean Architecture
+
+## 2.1 Understanding the Architecture
+
+**Layer-first** scatters related code across folders. **Feature-first** keeps everything about one feature together.
+
+**Analogy**: Imagine organizing your kitchen. Layer-first puts all plates together, all pots together, all spices together—spread across different rooms. Feature-first creates "cooking stations" where everything needed for pasta is in one spot, everything for baking in another.
+
+## 2.2 Directory Structure
+
+Create this structure in your **`lib/`** folder:
+
+`textlib/
+├── core/
+│   ├── network/
+│   │   ├── dio_client.dart
+│   │   └── network_exceptions.dart
+│   ├── constants/
+│   │   └── api_constants.dart
+│   └── utils/
+│       └── result.dart
+├── features/
+│   └── tasks/
+│       ├── data/
+│       │   ├── models/
+│       │   │   └── task_model.dart
+│       │   ├── datasources/
+│       │   │   └── tasks_remote_datasource.dart
+│       │   └── repositories/
+│       │       └── tasks_repository_impl.dart
+│       ├── domain/
+│       │   ├── entities/
+│       │   │   └── task.dart
+│       │   ├── repositories/
+│       │   │   └── tasks_repository.dart
+│       │   └── usecases/
+│       │       ├── create_task.dart
+│       │       └── get_task_details.dart
+│       └── presentation/
+│           ├── pages/
+│           │   ├── create_task_page.dart
+│           │   └── task_details_page.dart
+│           ├── widgets/
+│           │   ├── task_form.dart
+│           │   └── task_card.dart
+│           └── providers/
+│               └── tasks_provider.dart
+└── main.dart`
+
+**Key Folders**:
+
+- **core/**: Shared utilities used across features
+- **features/tasks/**: Everything related to tasks in one place
+    - **data/**: How we get/send data (API calls, models)
+    - **domain/**: Business logic (what a task *is*, what operations we can perform)
+    - **presentation/**: UI components (what users see)
+
+---
+
+## Phase 3: Setting Up Dio for HTTP Requests
+
+## 3.1 Adding Dependencies
+
+Update **`pubspec.yaml`**:
+
+```yaml
+dependencies:
+  flutter:
+    sdk: flutter
+  dio: ^5.4.0
+  flutter_riverpod: ^2.4.9
+  freezed_annotation: ^2.4.1
+
+dev_dependencies:
+  build_runner: ^2.4.7
+  freezed: ^2.4.6
+  json_serializable: ^6.7.1
+```
+
+Run: **`flutter pub get`**
+
+## 3.2 Creating the Dio Client
+
+**File**: **`lib/core/network/dio_client.dart`**
+
+```dart
+import 'package:dio/dio.dart';
+import 'network_exceptions.dart';
+
+class DioClient {
+  late final Dio _dio;
+  
+  DioClient() {
+    _dio = Dio(
+      BaseOptions(
+        baseUrl: 'https://jsonplaceholder.typicode.com',
+        connectTimeout: const Duration(seconds: 5),
+        receiveTimeout: const Duration(seconds: 3),
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
+      ),
+    );
+    
+    _dio.interceptors.add(_createLoggingInterceptor());
+  }
+  
+  InterceptorsWrapper _createLoggingInterceptor() {
+    return InterceptorsWrapper(
+      onRequest: (options, handler) {
+        print('🚀 REQUEST[${options.method}] => PATH: ${options.path}');
+        return handler.next(options);
+      },
+      onResponse: (response, handler) {
+        print('✅ RESPONSE[${response.statusCode}] => DATA: ${response.data}');
+        return handler.next(response);
+      },
+      onError: (DioException error, handler) {
+        print('❌ ERROR[${error.response?.statusCode}] => MESSAGE: ${error.message}');
+        return handler.next(error);
+      },
+    );
+  }
+  
+  *// GET request*
+  Future<Response> get(String path, {Map<String, dynamic>? queryParams}) async {
+    try {
+      final response = await _dio.get(path, queryParameters: queryParams);
+      return response;
+    } on DioException catch (e) {
+      throw NetworkException.fromDioError(e);
+    }
+  }
+  
+  *// POST request*
+  Future<Response> post(String path, {required Map<String, dynamic> data}) async {
+    try {
+      final response = await _dio.post(path, data: data);
+      return response;
+    } on DioException catch (e) {
+      throw NetworkException.fromDioError(e);
+    }
+  }
+}
+```
+
+**What's happening here?**
+
+1. **BaseOptions**: Sets base URL and timeouts (prevents indefinite hanging)
+2. **Interceptors**: Middleware that logs requests/responses (like airport security checkpoints that inspect every traveler)
+3. **Error handling**: Converts Dio errors to our custom exceptions
+
+## 3.3 Custom Error Handling
+
+**File**: **`lib/core/network/network_exceptions.dart`**
+
+```dart
+class NetworkException implements Exception {
+  final String message;
+  
+  NetworkException(this.message);
+  
+  factory NetworkException.fromDioError(DioException dioError) {
+    switch (dioError.type) {
+      case DioExceptionType.connectionTimeout:
+      case DioExceptionType.sendTimeout:
+      case DioExceptionType.receiveTimeout:
+        return NetworkException(
+          'Connection timed out. Check your internet connection.'
+        );
+      
+      case DioExceptionType.badResponse:
+        return NetworkException._handleStatusCode(dioError.response?.statusCode);
+      
+      case DioExceptionType.cancel:
+        return NetworkException('Request was cancelled');
+      
+      case DioExceptionType.connectionError:
+        return NetworkException(
+          'No internet connection. Please connect and try again.'
+        );
+      
+      default:
+        return NetworkException('Unexpected error occurred');
+    }
+  }
+  
+  factory NetworkException._handleStatusCode(int? statusCode) {
+    switch (statusCode) {
+      case 400:
+        return NetworkException('Invalid request. Please check your input.');
+      case 401:
+        return NetworkException('Unauthorized. Please log in again.');
+      case 404:
+        return NetworkException('Resource not found.');
+      case 500:
+        return NetworkException('Server error. Please try again later.');
+      default:
+        return NetworkException('Error: HTTP $statusCode');
+    }
+  }
+  
+  @override
+  String toString() => message;
+}
+```
+
+**Common Error Scenarios**:
+
+| **Error Type** | **When It Happens** | **User-Friendly Message** |
+| --- | --- | --- |
+| Connection Timeout | Server doesn't respond in time | "Request taking too long. Try again?" |
+| 404 Not Found | Wrong endpoint or deleted resource | "Oops! We couldn't find that." |
+| 500 Server Error | Backend issues | "Something went wrong on our end." |
+| No Internet | Offline mode | "You're offline. Check your connection." |
+
+**Analogy**: Error handling is like having airbags in a car. You hope you never need them, but when something goes wrong, they prevent disaster.
+
+---
+
+## Phase 4: API Integration – Practical Implementation
+
+## 4.1 Defining the Task Model
+
+**File**: **`lib/features/tasks/data/models/task_model.dart`**
+
+```dart
+import 'package:freezed_annotation/freezed_annotation.dart';
+
+part 'task_model.freezed.dart';
+part 'task_model.g.dart';
+
+@freezed
+class TaskModel with _$TaskModel {
+  const factory TaskModel({
+    int? id,
+    required String title,
+    required String description,
+    @Default(false) bool completed,
+  }) = _TaskModel;
+  
+  factory TaskModel.fromJson(Map<String, dynamic> json) =>
+      _$TaskModelFromJson(json);
+}
+```
+
+Run: **`flutter pub run build_runner build --delete-conflicting-outputs`**
+
+## 4.2 Data Source (API Calls)
+
+**File**: **`lib/features/tasks/data/datasources/tasks_remote_datasource.dart`**
+
+```dart
+import 'package:dio/dio.dart';
+import '../../../../core/network/dio_client.dart';
+import '../models/task_model.dart';
+
+class TasksRemoteDataSource {
+  final DioClient _dioClient;
+  
+  TasksRemoteDataSource(this._dioClient);
+  
+  *// POST: Create a new task*
+  Future<TaskModel> createTask(TaskModel task) async {
+    final response = await _dioClient.post(
+      '/posts', *// JSONPlaceholder endpoint*
+      data: task.toJson(),
+    );
+    return TaskModel.fromJson(response.data);
+  }
+  
+  *// GET: Fetch task details*
+  Future<TaskModel> getTaskDetails(int taskId) async {
+    final response = await _dioClient.get('/posts/$taskId');
+    return TaskModel.fromJson(response.data);
+  }
+  
+  *// GET: Fetch all tasks*
+  Future<List<TaskModel>> getAllTasks() async {
+    final response = await _dioClient.get('/posts');
+    return (response.data as List)
+        .map((json) => TaskModel.fromJson(json))
+        .toList();
+  }
+}
+```
+
+**Using JSONPlaceholder API**:
+
+JSONPlaceholder is a free fake REST API perfect for learning. It provides realistic endpoints without requiring backend setup.
+
+**Key Endpoints**:
+
+- **`POST /posts`** → Create a task (returns task with ID)
+- **`GET /posts/{id}`** → Retrieve specific task
+- **`GET /posts`** → Retrieve all tasks
+
+## 4.3 Repository Pattern
+
+**File**: **`lib/features/tasks/data/repositories/tasks_repository_impl.dart`**
+
+```dart
+import '../../domain/entities/task.dart';
+import '../../domain/repositories/tasks_repository.dart';
+import '../datasources/tasks_remote_datasource.dart';
+import '../../../../core/network/network_exceptions.dart';
+
+class TasksRepositoryImpl implements TasksRepository {
+  final TasksRemoteDataSource _remoteDataSource;
+  
+  TasksRepositoryImpl(this._remoteDataSource);
+  
+  @override
+  Future<Task> createTask(Task task) async {
+    try {
+      final taskModel = await _remoteDataSource.createTask(
+        TaskModel(
+          title: task.title,
+          description: task.description,
+          completed: task.completed,
+        ),
+      );
+      return Task(
+        id: taskModel.id,
+        title: taskModel.title,
+        description: taskModel.description,
+        completed: taskModel.completed,
+      );
+    } on NetworkException {
+      rethrow;
+    } catch (e) {
+      throw NetworkException('Failed to create task: $e');
+    }
+  }
+  
+  @override
+  Future<Task> getTaskDetails(int taskId) async {
+    try {
+      final taskModel = await _remoteDataSource.getTaskDetails(taskId);
+      return Task(
+        id: taskModel.id,
+        title: taskModel.title,
+        description: taskModel.description,
+        completed: taskModel.completed,
+      );
+    } on NetworkException {
+      rethrow;
+    } catch (e) {
+      throw NetworkException('Failed to fetch task: $e');
+    }
+  }
+}
+```
+
+**Why the Repository Pattern?**
+
+Think of the repository as a librarian. Your app asks the librarian for a book (data), but doesn't care whether the book comes from the main shelf (API), a storage room (local database), or another library (cache). The repository handles those details.
+
+---
+
+## Phase 5: UI Implementation – Modern Minimalist Design
+
+## 5.1 Design Principles
+
+**For Gen Z aesthetics**:
+
+1. **Glassmorphism**: Semi-transparent containers with blur effects
+2. **Generous spacing**: Don't crowd elements (use 16px, 24px, 32px increments)
+3. **Smooth animations**: 200-300ms transitions feel natural
+4. **Bold typography**: Large, readable text with hierarchy
+5. **Limited color palette**: 2-3 accent colors max
+
+**Analogy**: Think of your UI like a well-organized Instagram story—clean, visually balanced, with clear focus points. Not a cluttered bulletin board.
+
+## 5.2 Create Task Page
+
+**File**: **`lib/features/tasks/presentation/pages/create_task_page.dart`**
+
+```dart
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../providers/tasks_provider.dart';
+
+class CreateTaskPage extends ConsumerStatefulWidget {
+  const CreateTaskPage({super.key});
+
+  @override
+  ConsumerState<CreateTaskPage> createState() => _CreateTaskPageState();
+}
+
+class _CreateTaskPageState extends ConsumerState<CreateTaskPage> {
+  final _formKey = GlobalKey<FormState>();
+  final _titleController = TextEditingController();
+  final _descriptionController = TextEditingController();
+  bool _isLoading = false;
+
+  @override
+  void dispose() {
+    _titleController.dispose();
+    _descriptionController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submitTask() async {
+    if (!_formKey.currentState!.validate()) return;
+
+    setState(() => _isLoading = true);
+
+    try {
+      await ref.read(tasksProvider.notifier).createTask(
+            _titleController.text,
+            _descriptionController.text,
+          );
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('✅ Task created successfully!'),
+            backgroundColor: Colors.green,
+          ),
+        );
+        Navigator.pop(context);
+      }
+    } on NetworkException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('❌ ${e.message}'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFF5F5F5),
+      appBar: AppBar(
+        title: const Text('Create New Task'),
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+      ),
+      body: Padding(
+        padding: const EdgeInsets.all(24.0),
+        child: Form(
+          key: _formKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              *// Title Input*
+              Container(
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.05),
+                      blurRadius: 10,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: TextFormField(
+                  controller: _titleController,
+                  decoration: const InputDecoration(
+                    labelText: 'Task Title',
+                    hintText: 'e.g., Finish Flutter assignment',
+                    border: InputBorder.none,
+                    contentPadding: EdgeInsets.all(20),
+                  ),
+                  validator: (value) {
+                    if (value == null || value.trim().isEmpty) {
+                      return 'Please enter a title';
+                    }
+                    if (value.length < 3) {
+                      return 'Title must be at least 3 characters';
+                    }
+                    return null;
+                  },
+                ),
+              ),
+              const SizedBox(height: 20),
+
+              *// Description Input*
+              Container(
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.05),
+                      blurRadius: 10,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: TextFormField(
+                  controller: _descriptionController,
+                  maxLines: 4,
+                  decoration: const InputDecoration(
+                    labelText: 'Description',
+                    hintText: 'Add details about your task...',
+                    border: InputBorder.none,
+                    contentPadding: EdgeInsets.all(20),
+                  ),
+                  validator: (value) {
+                    if (value == null || value.trim().isEmpty) {
+                      return 'Please enter a description';
+                    }
+                    return null;
+                  },
+                ),
+              ),
+              const SizedBox(height: 32),
+
+              *// Submit Button*
+              ElevatedButton(
+                onPressed: _isLoading ? null : _submitTask,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF667eea),
+                  padding: const EdgeInsets.symmetric(vertical: 18),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  elevation: 4,
+                ),
+                child: _isLoading
+                    ? const SizedBox(
+                        height: 20,
+                        width: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                        ),
+                      )
+                    : const Text(
+                        'Create Task',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.white,
+                        ),
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+```
+
+**Key UI Elements**:
+
+- **Soft shadows**: Create depth without harshness
+- **Loading states**: Button shows spinner during API call
+- **Validation feedback**: Immediate, helpful error messages
+- **Snackbars**: Non-intrusive success/error notifications
+
+---
+
+## Phase 6: Using Gemini CLI Effectively
+
+## 6.1 Proactive Prompting Strategies
+
+**❌ Reactive (Don't do this)**:
+
+```
+"Give me code for GET request in Flutter Dio"
+```
+
+**✅ Proactive (Do this)**:
+
+```
+"I'm implementing a GET request to fetch task details by ID from JSONPlaceholder API using Dio. 
+I've already set up my DioClient with base URL and interceptors. 
+Can you explain:
+1. How to handle the case where taskId doesn't exist (404)?
+2. What response status codes should I expect for success/failure?
+3. Where in my architecture should I convert the JSON response to my Task model?"
+```
+
+**Why this works**:
+
+The proactive prompt demonstrates:
+
+- **Context**: You've done groundwork
+- **Specific need**: Not asking for entire solution
+- **Learning intent**: Asking "why" and "where," not just "what"
+
+## 6.2 Code Review with Gemini
+
+After writing code, ask Gemini:
+
+```
+"Review this error handling implementation. 
+Are there edge cases I'm missing? 
+Is this error message user-friendly for university students?"
+```
+
+## 6.3 Debugging Session Example
+
+When you encounter an error:
+
+```
+"I'm getting 'DioException: Connection timeout' when calling POST /posts. 
+Here's my DioClient configuration: [paste code]
+My internet works fine in other apps. What could cause this?"
+```
+
+**Gemini's role**: Act as your rubber duck, helping you think through problems systematically.
+
+---
+
+**Phase 7: Comprehensive Checklists and Reflection**
+
+## 7.1 Project Setup Checklist
+
+- [ ]  Very Good CLI installed and verified
+- [ ]  Project created with **`very_good create flutter_app`**
+- [ ]  Git repository initialized and pushed to GitHub
+- [ ]  Gemini CLI installed with Flutter extension
+- [ ]  **`PROJECT_CHARTER.md`** created with learning goals
+- [ ]  Dependencies added (**`dio`**, **`flutter_riverpod`**, **`freezed`**)
+- [ ]  Feature-first folder structure created
+
+## 7.2 Implementation Checklist
+
+**Core Network Layer**:
+
+- [ ]  **`DioClient`** created with base URL and timeouts
+- [ ]  Interceptors added for logging
+- [ ]  Custom **`NetworkException`** class implemented
+- [ ]  Error messages are user-friendly, not technical
+
+**Feature Implementation**:
+
+- [ ]  **`TaskModel`** created with Freezed
+- [ ]  **`TasksRemoteDataSource`** with POST and GET methods
+- [ ]  **`TasksRepository`** interface defined
+- [ ]  **`TasksRepositoryImpl`** converting between models and entities
+- [ ]  Riverpod providers set up
+
+**UI Layer**:
+
+- [ ]  Create Task page with form validation
+- [ ]  Loading states during API calls
+- [ ]  Error handling with snackbars
+- [ ]  Task details page showing fetched data
+- [ ]  Modern design principles applied (spacing, shadows, colors)
+
+## 7.3 Error Handling Scenarios
+
+Test these scenarios deliberately:
+
+**Scenario 1: Network Disconnection**
+
+- Turn off WiFi/mobile data
+- Attempt to create a task
+- **Expected**: "No internet connection" message
+
+**Scenario 2: Invalid Data**
+
+- Submit empty form
+- **Expected**: Validation errors before API call
+
+**Scenario 3: Server Timeout**
+
+- Set **`connectTimeout`** to 1 millisecond
+- **Expected**: "Connection timed out" message
+
+**Scenario 4: Success Flow**
+
+- Create task → See success message → Navigate to details page
+- **Expected**: Newly created task displays correctly
+
+## 7.4 Reflection Questions
+
+Answer these after completing each phase:
+
+**Technical Understanding**:
+
+1. Why do we separate data sources, repositories, and entities? (Hint: Think about changing from JSONPlaceholder to a real API)
+2. What happens if you remove the **`try-catch`** block from your repository? Test it and explain.
+3. Why use interceptors instead of logging directly in each API call?
+
+**Problem-Solving**:
+
+4. If a POST request succeeds but the server returns a 200 status with an error message in the body, how would you handle it?
+
+5. Describe the journey of a user's data from tapping "Create Task" to seeing the success message. What classes does it touch?
+
+**AI Tool Usage**:
+
+6. Describe one instance where Gemini helped you understand a concept better than Google would have.
+
+7. What prompt did you use with Gemini that resulted in the most helpful response? Why was it effective?
+
+**Confidence Assessment** (Rate 1-5):
+
+8. How confident are you in creating a new POST endpoint without AI assistance?
+
+9. How confident are you in debugging a network error?
+
+10. How confident are you in explaining this architecture to a teammate?
+
+---
+
+## Appendix A: API Reference Quick Guide
+
+## JSONPlaceholder Endpoints Used
+
+| **Method** | **Endpoint** | **Purpose** | **Request Body** | **Response** |
+| --- | --- | --- | --- | --- |
+| POST | **`/posts`** | Create task | **`{title, body, userId}`** | Created task with **`id`** |
+| GET | **`/posts/{id}`** | Get task by ID | None | Single task object |
+| GET | **`/posts`** | Get all tasks | None | Array of task objects |
+
+## Sample Request/Response
+
+**POST Request**:
+
+```json
+{
+  "title": "Complete Flutter assignment",
+  "body": "Implement Dio HTTP requests",
+  "userId": 1
+}
+```
+
+**Response**:
+
+```json
+{
+  "id": 101,
+  "title": "Complete Flutter assignment",
+  "body": "Implement Dio HTTP requests",
+  "userId": 1
+}
+```
+
+---
+
+## Appendix B: Common Pitfalls and Solutions
+
+| **Pitfall** | **Symptom** | **Solution** |
+| --- | --- | --- |
+| **Forgot async/await** | App freezes | Always **`await`** HTTP calls |
+| **Didn't handle errors** | App crashes on network loss | Wrap API calls in **`try-catch`** |
+| **Hardcoded timeouts too short** | Constant timeouts | Set realistic timeouts (5s connect, 10s receive) |
+| **No loading state** | UI looks frozen | Show **`CircularProgressIndicator`** |
+| **Mixed responsibilities** | Hard to test | Keep UI separate from business logic |
+
+---
+
+## Appendix C: Extension Challenges
+
+Once you master the basics, try:
+
+1. **Add DELETE functionality**: Remove a task
+2. **Implement PUT**: Update an existing task
+3. **Add local caching**: Store tasks offline using Hive
+4. **Retry logic**: Automatically retry failed requests
+5. **Pagination**: Load tasks in batches of 10
+6. *Search functionality**: Filter tasks by title
+
+Esta es la actividad, ya se creo las carpetas ahora ya se acompelto  los archivos, lo que quiero que hagas es el Dio, esto en pocas palabras es como va a interacturar el usaurio, te comparti una foto esa foto es como una previsualizaciond de como se vera, ahora lo que queiro que haga es que tenga un buscador, las tareas esten en forma de lista si yo deslizo la terea a la izquierda esta se elimina y si la dezlizo a la derecha esta se marca como completado, debera tener un icono en el lado derecho al final donde pueda agregar tareas, al agregar una tarea me deppliega una ventana en donde tendra una interfaz que me deje agregar una tarea, cada terea tendra titulo y descripcion, debe ser el 75% de la pantalla, tendra dos botones de aceptar o rechazar, ademas para vetirar la latencia en repository en el metodo shared prefences, eliminalo para que sea optimo el codigo
+$P
